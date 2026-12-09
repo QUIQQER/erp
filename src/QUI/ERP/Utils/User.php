@@ -7,6 +7,7 @@
 namespace QUI\ERP\Utils;
 
 use QUI;
+use QUI\ERP\Customer\Utils as CustomerUtils;
 use QUI\Exception;
 use QUI\Interfaces\Users\User as UserInterface;
 use QUI\Users\Address;
@@ -16,6 +17,8 @@ use function class_exists;
 use function is_array;
 use function is_numeric;
 use function is_object;
+use function is_string;
+use function trim;
 
 /**
  * Class User Utils
@@ -379,87 +382,93 @@ class User
         $User->setAttribute('CurrentAddress', $Address);
     }
 
+    /**
+     * Return a translated greeting from the user's address and customer data.
+     */
     public static function getUserSalutation(
         UserInterface $user,
         null | QUI\Locale $locale = null
     ): string {
-        $locale = $locale ?: QUI::getLocale();
+        if ($locale === null) {
+            $locale = QUI::getLocale();
+        }
 
-        $salutation = trim((string)$user->getAttribute('salutation')); // "Herr" | "Frau"
-        $firstname = trim((string)$user->getAttribute('firstname'));
-        $lastname = trim((string)$user->getAttribute('lastname'));
-        $isCompany = $user->isCompany();
+        $Address = null;
 
         try {
-            $address = $user->getStandardAddress();
-
-            if ($address === null) {
-                throw new QUI\Exception('User has no standard address');
-            }
-
-            $addressSalutation = trim((string)$address->getAttribute('salutation'));
-            $addressFirstname = trim((string)$address->getAttribute('firstname'));
-            $addressLastname = trim((string)$address->getAttribute('lastname'));
-
-            if (!empty($addressFirstname) || !empty($addressLastname)) {
-                $salutation = '';
-                $firstname = '';
-                $lastname = '';
-
-                if ($addressSalutation !== '') {
-                    $salutation = $addressSalutation;
-                }
-
-                if ($addressFirstname !== '') {
-                    $firstname = $addressFirstname;
-                }
-
-                if ($addressLastname !== '') {
-                    $lastname = $addressLastname;
-                }
-            }
+            $Address = $user->getStandardAddress();
         } catch (QUI\Exception) {
         }
 
-        // 1) Person mit Herr/Frau + Nachname
-        if ($lastname !== '' && $salutation === 'Herr') {
-            return $locale->get('quiqqer/erp', 'salutation.formal.mr_lastname', [
-                'lastname' => $lastname
-            ]);
+        // 1) Direkt in der Standardadresse gespeicherter Ansprechpartner
+        $contactPerson = $Address?->getAttribute('contactPerson');
+
+        if (is_string($contactPerson)) {
+            $contactPerson = trim($contactPerson);
+
+            if ($contactPerson !== '' && !is_numeric($contactPerson)) {
+                return $locale->get('quiqqer/erp', 'salutation.neutral.contact_name', [
+                    'name' => $contactPerson
+                ]);
+            }
         }
 
-        if ($lastname !== '' && $salutation === 'Frau') {
-            return $locale->get('quiqqer/erp', 'salutation.formal.ms_lastname', [
-                'lastname' => $lastname
-            ]);
-        }
+        $ContactAddress = CustomerUtils::getInstance()->getContactPersonAddress($user);
+        $isCompany = (bool)$user->isCompany();
 
-        // 2) Firma ohne Ansprechpartner
-        if ($isCompany) {
-            return $locale->get('quiqqer/erp', 'salutation.formal.company_generic');
-        }
+        // 2) Zugeordnete Ansprechpartner-Adresse
+        // 3) Name aus der Standardadresse
+        // 4) Name aus den Nutzerstammdaten
+        foreach ([$ContactAddress, $Address, $user] as $Person) {
+            if (!$Person) {
+                continue;
+            }
 
-        // 3) Vorname + Nachname
-        if ($firstname !== '' && $lastname !== '') {
-            return $locale->get('quiqqer/erp', 'salutation.neutral.full_name', [
-                'firstname' => $firstname,
-                'lastname' => $lastname
-            ]);
-        }
+            $firstname = trim((string)$Person->getAttribute('firstname'));
+            $lastname = trim((string)$Person->getAttribute('lastname'));
 
-        // 4) Nur Nachname ohne Herr/Frau -> neutraler generischer Fallback
-        if ($lastname !== '') {
-            return $locale->get('quiqqer/erp', 'salutation.neutral.generic');
-        }
+            if ($firstname === '' && $lastname === '') {
+                continue;
+            }
 
-        // 5) Nur Vorname
-        if ($firstname !== '') {
+            // Formelle Anrede mit Herr/Frau und Nachname aus derselben Quelle
+            $salutation = trim((string)$Person->getAttribute('salutation'));
+
+            if ($lastname !== '') {
+                $formalKey = match ($salutation) {
+                    'Herr', 'mr' => 'salutation.formal.mr_lastname',
+                    'Frau', 'mrs', 'ms' => 'salutation.formal.ms_lastname',
+                    default => null
+                };
+
+                if ($formalKey !== null) {
+                    return $locale->get('quiqqer/erp', $formalKey, [
+                        'lastname' => $lastname
+                    ]);
+                }
+            }
+
+            // Nur Nachname oder ein Firmenprofil ohne benannte Kontaktperson
+            if ($firstname === '' || ($isCompany && $Person === $user)) {
+                break;
+            }
+
+            // Neutrale Anrede mit vollem Namen oder nur Vornamen
+            if ($lastname !== '') {
+                return $locale->get('quiqqer/erp', 'salutation.neutral.full_name', [
+                    'firstname' => $firstname,
+                    'lastname' => $lastname
+                ]);
+            }
+
             return $locale->get('quiqqer/erp', 'salutation.neutral.first_name', [
                 'firstname' => $firstname
             ]);
         }
 
-        // 6) Fallback
-        return $locale->get('quiqqer/erp', 'salutation.neutral.generic');
+        // 5) Allgemeine Anrede bei Firmen oder Personen
+        $genericKey = $isCompany ? 'salutation.formal.company_generic' : 'salutation.neutral.generic';
+
+        return $locale->get('quiqqer/erp', $genericKey);
     }
 }
