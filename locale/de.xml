@@ -360,6 +360,9 @@
     </groups>
 
     <groups name="quiqqer/erp" datatype="php">
+        <locale name="salutation.neutral.contact_name">
+<de><![CDATA[Guten Tag [name],]]></de>
+        </locale>
         <locale name="bankAccounts.patch.bankAccount_created">
 <de>
                 <![CDATA[Es wurde automatisch ein Standard-Bankkonto auf Basis der Firmen-Bankdaten in der ecoyn-Konfiguration angelegt.]]></de>

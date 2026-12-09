@@ -579,7 +579,9 @@ class User extends QUI\QDOM implements UserInterface
     }
 
     /**
-     * This user has nowhere permissions
+     * ERP users have no permissions.
+     *
+     * @param bool|array<array-key, mixed>|string|callable $ruleset
      */
     public function getPermission(string $right, bool | array | string | callable $ruleset = false): bool
     {
