@@ -5,6 +5,8 @@ namespace QUITests\ERP\Utils;
 use PHPUnit\Framework\TestCase;
 use QUI;
 use QUI\Config;
+use QUI\ERP\Address as ErpAddress;
+use QUI\ERP\Customer\Utils as CustomerUtils;
 use QUI\ERP\Utils\User;
 use QUI\Interfaces\Users\User as UserInterface;
 use QUI\Locale;
@@ -214,6 +216,86 @@ class UserTest extends TestCase
             ->willReturn('Sehr geehrte Frau Hopper');
 
         self::assertSame('Sehr geehrte Frau Hopper', User::getUserSalutation($User, $Locale));
+    }
+
+    public function testStoredAddressContactTakesPrecedenceOverAddressName(): void
+    {
+        $User = $this->createMock(UserInterface::class);
+        $User->expects(self::never())->method('getAttribute');
+        $User->method('getStandardAddress')->willReturn(new ErpAddress([
+            'contactPerson' => ' Alex van Dyke ',
+            'firstname' => 'Robin',
+            'lastname' => 'Smith'
+        ]));
+        $Locale = $this->createMock(Locale::class);
+        $Locale->expects(self::once())
+            ->method('get')
+            ->with('quiqqer/erp', 'salutation.neutral.contact_name', ['name' => 'Alex van Dyke'])
+            ->willReturn('Guten Tag Alex van Dyke,');
+
+        self::assertSame('Guten Tag Alex van Dyke,', User::getUserSalutation($User, $Locale));
+    }
+
+    public function testConfiguredContactAddressTakesPrecedenceOverStandardAddressName(): void
+    {
+        $User = $this->createMock(UserInterface::class);
+        $User->method('isCompany')->willReturn(true);
+        $ContactAddress = new ErpAddress([
+            'salutation' => 'ms',
+            'firstname' => 'Alex',
+            'lastname' => 'Müller'
+        ]);
+        $User->method('getStandardAddress')->willReturn(new ErpAddress([
+            'firstname' => 'Robin',
+            'lastname' => 'Schmidt'
+        ]));
+        $Locale = $this->createMock(Locale::class);
+        $Locale->expects(self::once())
+            ->method('get')
+            ->with('quiqqer/erp', 'salutation.formal.ms_lastname', ['lastname' => 'Müller'])
+            ->willReturn('Sehr geehrte Frau Müller,');
+
+        $CustomerUtils = $this->createMock(CustomerUtils::class);
+        $CustomerUtils->expects(self::once())->method('getContactPersonAddress')
+            ->with($User)
+            ->willReturn($ContactAddress);
+        $Instances = (new ReflectionClass(CustomerUtils::class))->getProperty('instances');
+        $originalInstances = $Instances->getValue();
+        $Instances->setValue([CustomerUtils::class => $CustomerUtils] + $originalInstances);
+
+        try {
+            self::assertSame(
+                'Sehr geehrte Frau Müller,',
+                User::getUserSalutation($User, $Locale)
+            );
+        } finally {
+            $Instances->setValue($originalInstances);
+        }
+    }
+
+    public function testCompanyAddressWithPersonalNameUsesNeutralSalutation(): void
+    {
+        $User = $this->createMock(UserInterface::class);
+        $User->method('isCompany')->willReturn(true);
+        $User->method('getStandardAddress')->willReturn(new ErpAddress([
+            'contactPerson' => '123',
+            'company' => 'Example GmbH',
+            'firstname' => 'Alex',
+            'lastname' => 'Müller'
+        ]));
+        $Locale = $this->createMock(Locale::class);
+        $Locale->expects(self::once())
+            ->method('get')
+            ->with('quiqqer/erp', 'salutation.neutral.full_name', [
+                'firstname' => 'Alex',
+                'lastname' => 'Müller'
+            ])
+            ->willReturn('Guten Tag Alex Müller,');
+
+        self::assertSame(
+            'Guten Tag Alex Müller,',
+            User::getUserSalutation($User, $Locale)
+        );
     }
 
     public function testSetUserCurrentAddressPublishesCurrentCheckoutAddress(): void

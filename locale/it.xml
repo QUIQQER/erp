@@ -358,6 +358,9 @@
     </groups>
 
     <groups name="quiqqer/erp" datatype="php">
+        <locale name="salutation.neutral.contact_name">
+<it><![CDATA[Buongiorno [name],]]></it>
+        </locale>
         <locale name="bankAccounts.patch.bankAccount_created">
 <it><![CDATA[È stato creato automaticamente un conto bancario predefinito in base ai dati bancari dell'azienda nella configurazione di ecoyn.]]></it>
         </locale>
